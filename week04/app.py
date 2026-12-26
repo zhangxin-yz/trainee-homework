@@ -1,9 +1,9 @@
-"""待办清单服务 —— 第 4 版：GET /todos?q=关键词 过滤。
+"""待办清单服务 —— 第 5 版：把 POST 的边界情况补严。
 
-第 3 版的基础上加了：
-1. escape_like()：把 LIKE 的通配符 % 和 _ 转义成字面量
-2. list_todos(q)：有 q 时走 LIKE 查询
-3. do_GET 里 parse_qs 取出 q；搜不到返回 404
+第 4 版的基础上加了：
+1. Content-Type 必须是 application/json，否则 400
+2. 请求体大小上限 64 KB，超过 400（防止别人发超大 body 把内存撑爆）
+3. log_message 改成只打一行：客户端 IP + 原始请求行
 
 运行：
     python3 app.py
@@ -12,6 +12,7 @@
 import json
 import os
 import sqlite3
+import sys
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -19,6 +20,9 @@ from urllib.parse import parse_qs, urlsplit
 # 数据库文件放在脚本同目录下，路径不依赖当前工作目录
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "todos.db")
+
+# 一次请求体最大 64 KB，超过视为格式不对
+MAX_BODY_BYTES = 64 * 1024
 
 
 # ---------------------------------------------------------------- 数据库
@@ -163,10 +167,16 @@ class TodoHandler(BaseHTTPRequestHandler):
         if parts.path != "/todos":
             return self.send_error_json(404, "not found: %s" % parts.path)
 
+        content_type = self.headers.get("Content-Type", "")
+        if not content_type.lower().startswith("application/json"):
+            return self.send_error_json(400, "Content-Type 必须是 application/json")
+
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
             return self.send_error_json(400, "缺少或非法的 Content-Length")
+        if length <= 0 or length > MAX_BODY_BYTES:
+            return self.send_error_json(400, "请求体长度不合法（需在 1 B ~ 64 KB 之间）")
 
         body = self.rfile.read(length)
         try:
@@ -176,6 +186,11 @@ class TodoHandler(BaseHTTPRequestHandler):
 
         todo = insert_todo(title, done)
         self.send_json(201, todo)
+
+    # ---- 日志：只打一行，方便看每次请求
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
 
 def main():
