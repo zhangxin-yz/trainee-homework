@@ -1,9 +1,9 @@
-"""待办清单服务 —— 第 1 版：骨架。
+"""待办清单服务 —— 第 2 版：GET /todos 查数据库。
 
-这一版只做三件事：
-1. 启动一个 HTTP 服务，监听 127.0.0.1:8000
-2. 启动时在 todos.db 里建好 todos 表
-3. GET /todos 先返回一个空数组 []（还没接数据库查询）
+第 1 版的基础上加了：
+1. row_to_dict()：把数据库的一行转成对外返回的 JSON 结构
+2. list_todos()：SELECT 出全部待办
+3. do_GET 里真正去查数据库，返回 200 + 数组
 
 运行：
     python3 app.py
@@ -45,6 +45,26 @@ def init_db():
         )
 
 
+def row_to_dict(row):
+    """把数据库里的一行转成对外返回的 JSON 结构。
+
+    done 在库里是 0/1，对外用布尔值，更符合 JSON 使用者的直觉。
+    """
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "done": bool(row["done"]),
+        "created_at": row["created_at"],
+    }
+
+
+def list_todos():
+    """查出全部待办，按 id 升序，返回 list[dict]。"""
+    with closing(get_conn()) as conn:
+        rows = conn.execute("SELECT * FROM todos ORDER BY id").fetchall()
+    return [row_to_dict(r) for r in rows]
+
+
 # ---------------------------------------------------------------- HTTP 处理
 
 class TodoHandler(BaseHTTPRequestHandler):
@@ -65,8 +85,7 @@ class TodoHandler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path != "/todos":
             return self.send_error_json(404, "not found: %s" % parts.path)
-        # 这一版还没查数据库，先返回空数组
-        self.send_json(200, [])
+        self.send_json(200, list_todos())
 
 
 def main():
