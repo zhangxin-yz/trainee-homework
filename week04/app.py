@@ -1,9 +1,10 @@
-"""待办清单服务 —— 第 2 版：GET /todos 查数据库。
+"""待办清单服务 —— 第 3 版：POST /todos 新增待办。
 
-第 1 版的基础上加了：
-1. row_to_dict()：把数据库的一行转成对外返回的 JSON 结构
-2. list_todos()：SELECT 出全部待办
-3. do_GET 里真正去查数据库，返回 200 + 数组
+第 2 版的基础上加了：
+1. BadRequest 异常：请求格式不对，统一转成 400
+2. parse_new_todo()：校验请求体，返回 (title, done)
+3. insert_todo()：INSERT 一行，再查回来返回完整记录
+4. do_POST()：读请求体 → 校验 → 入库 → 返回 201
 
 运行：
     python3 app.py
@@ -65,6 +66,58 @@ def list_todos():
     return [row_to_dict(r) for r in rows]
 
 
+def insert_todo(title, done):
+    """插入一条待办，返回刚插入的那一行（带 id 和 created_at）。"""
+    with closing(get_conn()) as conn, conn:
+        cur = conn.execute(
+            "INSERT INTO todos (title, done) VALUES (?, ?)", (title, int(done))
+        )
+        new_id = cur.lastrowid
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT * FROM todos WHERE id = ?", (new_id,)).fetchone()
+    return row_to_dict(row)
+
+
+# ---------------------------------------------------------------- 请求校验
+
+class BadRequest(Exception):
+    """请求格式不对，对应 HTTP 400。"""
+
+
+def parse_new_todo(body_bytes):
+    """校验 POST /todos 的请求体，返回 (title, done)。
+
+    任何不合法的地方都抛 BadRequest，由上层统一转成 400。
+    """
+    if not body_bytes:
+        raise BadRequest("请求体不能为空")
+
+    try:
+        data = json.loads(body_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise BadRequest("请求体不是合法的 JSON: %s" % e)
+
+    if not isinstance(data, dict):
+        raise BadRequest("请求体必须是一个 JSON 对象，例如 {\"title\": \"买牛奶\"}")
+
+    title = data.get("title")
+    if title is None:
+        raise BadRequest("缺少字段 title")
+    if not isinstance(title, str):
+        raise BadRequest("title 必须是字符串")
+    title = title.strip()
+    if not title:
+        raise BadRequest("title 不能为空")
+    if len(title) > 200:
+        raise BadRequest("title 最长 200 个字符")
+
+    done = data.get("done", False)
+    if not isinstance(done, bool):
+        raise BadRequest("done 必须是 true 或 false")
+
+    return title, done
+
+
 # ---------------------------------------------------------------- HTTP 处理
 
 class TodoHandler(BaseHTTPRequestHandler):
@@ -86,6 +139,25 @@ class TodoHandler(BaseHTTPRequestHandler):
         if parts.path != "/todos":
             return self.send_error_json(404, "not found: %s" % parts.path)
         self.send_json(200, list_todos())
+
+    def do_POST(self):
+        parts = urlsplit(self.path)
+        if parts.path != "/todos":
+            return self.send_error_json(404, "not found: %s" % parts.path)
+
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self.send_error_json(400, "缺少或非法的 Content-Length")
+
+        body = self.rfile.read(length)
+        try:
+            title, done = parse_new_todo(body)
+        except BadRequest as e:
+            return self.send_error_json(400, str(e))
+
+        todo = insert_todo(title, done)
+        self.send_json(201, todo)
 
 
 def main():
