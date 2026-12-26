@@ -1,10 +1,9 @@
-"""待办清单服务 —— 第 3 版：POST /todos 新增待办。
+"""待办清单服务 —— 第 4 版：GET /todos?q=关键词 过滤。
 
-第 2 版的基础上加了：
-1. BadRequest 异常：请求格式不对，统一转成 400
-2. parse_new_todo()：校验请求体，返回 (title, done)
-3. insert_todo()：INSERT 一行，再查回来返回完整记录
-4. do_POST()：读请求体 → 校验 → 入库 → 返回 201
+第 3 版的基础上加了：
+1. escape_like()：把 LIKE 的通配符 % 和 _ 转义成字面量
+2. list_todos(q)：有 q 时走 LIKE 查询
+3. do_GET 里 parse_qs 取出 q；搜不到返回 404
 
 运行：
     python3 app.py
@@ -15,7 +14,7 @@ import os
 import sqlite3
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 # 数据库文件放在脚本同目录下，路径不依赖当前工作目录
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -59,10 +58,17 @@ def row_to_dict(row):
     }
 
 
-def list_todos():
-    """查出全部待办，按 id 升序，返回 list[dict]。"""
+def list_todos(q=None):
+    """查出待办：q 为空时返回全部，否则按标题包含关键词过滤。"""
     with closing(get_conn()) as conn:
-        rows = conn.execute("SELECT * FROM todos ORDER BY id").fetchall()
+        if q:
+            # 用参数占位符 ?，不拼接字符串，避免 SQL 注入
+            rows = conn.execute(
+                "SELECT * FROM todos WHERE title LIKE ? ESCAPE '\\' ORDER BY id",
+                ("%" + escape_like(q) + "%",),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM todos ORDER BY id").fetchall()
     return [row_to_dict(r) for r in rows]
 
 
@@ -76,6 +82,11 @@ def insert_todo(title, done):
     with closing(get_conn()) as conn:
         row = conn.execute("SELECT * FROM todos WHERE id = ?", (new_id,)).fetchone()
     return row_to_dict(row)
+
+
+def escape_like(text):
+    """把 LIKE 里的通配符 % 和 _ 转义掉，让用户输入的 '50%' 按字面匹配。"""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 # ---------------------------------------------------------------- 请求校验
@@ -138,7 +149,14 @@ class TodoHandler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path != "/todos":
             return self.send_error_json(404, "not found: %s" % parts.path)
-        self.send_json(200, list_todos())
+
+        # parse_qs 返回的是 {"q": ["关键词"]}，取第一个值
+        q = parse_qs(parts.query).get("q", [""])[0].strip()
+
+        todos = list_todos(q or None)
+        if q and not todos:
+            return self.send_error_json(404, "没有标题包含 %r 的待办" % q)
+        self.send_json(200, todos)
 
     def do_POST(self):
         parts = urlsplit(self.path)
