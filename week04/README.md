@@ -13,4 +13,105 @@
 
 ## 我的说明
 
-（在这里写你做了什么、怎么运行、遇到了什么问题）
+用 Python 标准库（`http.server` + `sqlite3`）写的待办清单服务，不依赖第三方包。数据存在同目录的 `todos.db`，重启后还在。
+
+### 六次提交
+
+1. **项目骨架，建表与数据库连接**：服务能启动、建 `todos` 表、`GET /todos` 先返回 `[]`、加 `.gitignore`
+2. **GET /todos 返回全部待办**：加 `row_to_dict()` 和 `list_todos()`
+3. **POST /todos 新增待办**：请求体校验 + `insert_todo()`，成功 201、格式不对 400
+4. **GET /todos?q= 关键词过滤**：加 `escape_like()`，搜不到 404
+5. **POST 请求校验补严**：Content-Type 必须是 `application/json`，请求体不超过 64 KB
+6. **支持换端口，补充 README**
+
+### 怎么跑起来
+
+先拿到代码（已经克隆过的跳过这步）：
+
+```bash
+git clone https://github.com/zhangxin-yz/trainee-homework.git
+cd trainee-homework/week04
+python3 app.py
+```
+
+Windows 上把 `python3` 换成 `python` 或 `py`。
+
+看到这三行就启动了（数据库路径是你自己机器上的实际路径）：
+
+```
+待办清单服务已启动: http://127.0.0.1:8000/todos
+数据库文件: …/week04/todos.db
+按 Ctrl+C 停止
+```
+
+换端口：`python3 app.py 9000`。第一次启动会自动建 `todos.db`，按 Ctrl+C 停掉再启动，数据还在。
+
+### 接口
+
+| 方法 | 路径 | 说明 | 状态码 |
+| --- | --- | --- | --- |
+| GET | `/todos` | 返回全部待办（JSON 数组） | 200 |
+| GET | `/todos?q=关键词` | 按标题过滤，搜不到返回 404 | 200 / 404 |
+| POST | `/todos` | 新增一条，请求体 `{"title": "..."}` | 201 |
+
+出错时返回 `{"error": "说明"}`，格式不对返回 400。
+
+### curl 调用示例
+
+以下命令假设服务在 `http://127.0.0.1:8000` 上运行，在另一个终端里执行。Windows 上建议在 WSL 里执行（Git Bash、cmd、PowerShell 传中文参数会乱码）。
+
+**1. 查看全部 → 200**
+
+```bash
+curl http://127.0.0.1:8000/todos
+```
+
+![查看全部待办](images/01-get-todos.png)
+
+**2. 新增一条 → 201**
+
+```bash
+curl -i -X POST http://127.0.0.1:8000/todos \
+  -H "Content-Type: application/json" \
+  -d '{"title": "做测试"}'
+```
+
+![新增一条](images/02-post-todo.png)
+
+**3. 按关键词过滤 → 200**
+
+```bash
+curl -G --data-urlencode "q=测试" http://127.0.0.1:8000/todos
+```
+
+![关键词过滤](images/03-search.png)
+
+**4. 查不到 → 404**
+
+```bash
+curl -i -G --data-urlencode "q=不存在的词" http://127.0.0.1:8000/todos
+```
+
+![查不到返回 404](images/04-search-404.png)
+
+**5. 格式不对 → 400（缺 title、不是合法 JSON、Content-Type 不对）**
+
+```bash
+curl -i -X POST http://127.0.0.1:8000/todos -H "Content-Type: application/json" -d '{}'
+curl -i -X POST http://127.0.0.1:8000/todos -H "Content-Type: application/json" -d 'not json'
+curl -i -X POST http://127.0.0.1:8000/todos -H "Content-Type: " -d '{"title": "做测试"}'
+```
+
+![请求格式不对返回 400](images/05-bad-request.png)
+
+**6. 重启后数据还在**
+
+停掉服务再 `python3 app.py` 启动，再 `curl http://127.0.0.1:8000/todos`，数据还在。
+
+![重启后数据还在](images/06-persist.png)
+
+### 遇到的问题
+
+- `sqlite3` 连接不能跨线程用，所以每次请求新建连接
+- `LIKE` 里的 `%`、`_` 是通配符，搜「50%」会误匹配，所以加了 `escape_like` 和 `ESCAPE '\'`
+- curl 在 URL 里直接写中文会乱码，要用 `-G --data-urlencode`

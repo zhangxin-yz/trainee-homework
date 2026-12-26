@@ -1,12 +1,16 @@
-"""待办清单服务 —— 第 5 版：把 POST 的边界情况补严。
+"""待办清单服务 —— 阶段一结业小项目。
 
-第 4 版的基础上加了：
-1. Content-Type 必须是 application/json，否则 400
-2. 请求体大小上限 64 KB，超过 400（防止别人发超大 body 把内存撑爆）
-3. log_message 改成只打一行：客户端 IP + 原始请求行
+只用 Python 标准库（http.server + sqlite3），不需要 pip 安装任何东西。
 
-运行：
-    python3 app.py
+启动：
+    python app.py            # 默认监听 127.0.0.1:8000
+    python app.py 9000       # 换端口
+    PORT=9000 python app.py  # 或者用环境变量
+
+接口：
+    GET  /todos            返回全部待办（JSON 数组）
+    POST /todos            新增一条待办
+    GET  /todos?q=关键词   按关键词过滤标题（不区分大小写），没有匹配返回 404
 """
 
 import json
@@ -63,7 +67,6 @@ def row_to_dict(row):
 
 
 def list_todos(q=None):
-    """查出待办：q 为空时返回全部，否则按标题包含关键词过滤。"""
     with closing(get_conn()) as conn:
         if q:
             # 用参数占位符 ?，不拼接字符串，避免 SQL 注入
@@ -77,7 +80,6 @@ def list_todos(q=None):
 
 
 def insert_todo(title, done):
-    """插入一条待办，返回刚插入的那一行（带 id 和 created_at）。"""
     with closing(get_conn()) as conn, conn:
         cur = conn.execute(
             "INSERT INTO todos (title, done) VALUES (?, ?)", (title, int(done))
@@ -138,6 +140,8 @@ def parse_new_todo(body_bytes):
 class TodoHandler(BaseHTTPRequestHandler):
     server_version = "TodoService/1.0"
 
+    # ---- 工具方法
+
     def send_json(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -148,6 +152,8 @@ class TodoHandler(BaseHTTPRequestHandler):
 
     def send_error_json(self, status, message):
         self.send_json(status, {"error": message})
+
+    # ---- 路由
 
     def do_GET(self):
         parts = urlsplit(self.path)
@@ -194,9 +200,10 @@ class TodoHandler(BaseHTTPRequestHandler):
 
 
 def main():
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get("PORT", 8000))
     init_db()
-    httpd = ThreadingHTTPServer(("127.0.0.1", 8000), TodoHandler)
-    print("待办清单服务已启动: http://127.0.0.1:8000/todos")
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), TodoHandler)
+    print("待办清单服务已启动: http://127.0.0.1:%d/todos" % port)
     print("数据库文件: %s" % DB_PATH)
     print("按 Ctrl+C 停止")
     try:
