@@ -25,7 +25,16 @@
 | `db.py` | 数据库：连接、建表、查询、新增、修改 |
 | `index.html` | 前端页面 |
 
-### 九次提交
+四个 `.py` 要放在同一个文件夹里，`app.py` 会 import 另外三个。
+
+每个文件里有什么：
+
+- `app.py`：`main()`
+- `handler.py`：`TodoHandler`，里面有 `do_GET` / `do_POST` / `do_PATCH` 三个处理请求的方法，`send_json` / `send_error_json` / `send_index` / `read_body` 四个工具方法，还有重写的 `log_message`
+- `validators.py`：`parse_new_todo()`、`parse_done_update()`、`parse_todo_id()`，以及异常 `BadRequest`
+- `db.py`：`get_conn()`、`init_db()`、`row_to_dict()`、`escape_like()`、`list_todos()`、`insert_todo()`、`update_todo()`
+
+### 十次提交
 
 1. **项目骨架，建表与数据库连接**：服务能启动、建 `todos` 表、`GET /todos` 先返回 `[]`、加 `.gitignore`
 2. **GET /todos 返回全部待办**：加 `row_to_dict()` 和 `list_todos()`
@@ -36,6 +45,7 @@
 7. **加前端页面**：新增 `index.html`，`GET /` 返回这个页面，页面上能看列表、新增、搜索
 8. **待办可勾选完成**：`PATCH /todos/<id>` 修改 `done`，页面上勾选框可以勾选 / 取消，状态存进数据库
 9. **按功能拆文件**：`app.py` 拆成 `app.py`（入口）、`handler.py`（HTTP 处理）、`validators.py`（请求校验）、`db.py`（数据库），功能不变
+10. **README 补上每个文件里的函数清单**
 
 ### 怎么跑起来
 
@@ -47,7 +57,7 @@ cd trainee-homework/week04
 python3 app.py
 ```
 
-Windows 上把 `python3` 换成 `python` 或 `py`。
+Windows 上把 `python3` 换成 `python` 或 `py`。需要 Python 3.7 或更高版本（用到的 `ThreadingHTTPServer` 是 3.7 才加入标准库的）。
 
 看到这几行就启动了（数据库路径是你自己机器上的实际路径）：
 
