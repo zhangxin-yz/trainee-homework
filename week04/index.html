@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>待办清单</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 16px;
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #f4f5f7;
+    color: #1f2328;
+  }
+  main {
+    max-width: 560px;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 12px;
+    padding: 24px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, .06);
+  }
+  h1 { margin: 0 0 20px; font-size: 22px; }
+  form { display: flex; gap: 8px; margin-bottom: 12px; }
+  input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 12px;
+    font-size: 15px;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+    outline: none;
+  }
+  input[type="text"]:focus { border-color: #2563eb; }
+  button {
+    padding: 9px 16px;
+    font-size: 15px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: #fff;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button:hover { background: #1d4ed8; }
+  button.secondary { background: #e5e7eb; color: #1f2328; }
+  button.secondary:hover { background: #d1d5db; }
+  #message { margin: 0 0 12px; font-size: 14px; color: #b42318; }
+  #message.info { color: #57606a; }
+  #list { list-style: none; margin: 0; padding: 0; }
+  #list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 4px;
+    border-top: 1px solid #eef0f3;
+  }
+  #list input[type="checkbox"] { flex: none; margin: 3px 0 0; }
+  .title { flex: 1; word-break: break-word; }
+  .title.done { color: #8c959f; text-decoration: line-through; }
+  .meta { font-size: 12px; color: #8c959f; margin-top: 2px; }
+  .empty { color: #8c959f; font-size: 14px; padding: 16px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>待办清单</h1>
+
+  <form id="add-form">
+    <input type="text" id="title-input" maxlength="200" placeholder="要做什么？" autocomplete="off">
+    <button type="submit">添加</button>
+  </form>
+
+  <form id="search-form">
+    <input type="text" id="q-input" placeholder="按关键词搜索标题" autocomplete="off">
+    <button type="submit">搜索</button>
+    <button type="button" id="clear-btn" class="secondary">显示全部</button>
+  </form>
+
+  <p id="message" hidden></p>
+  <ul id="list"></ul>
+</main>
+
+<script>
+var listEl = document.getElementById('list');
+var messageEl = document.getElementById('message');
+var addForm = document.getElementById('add-form');
+var titleInput = document.getElementById('title-input');
+var searchForm = document.getElementById('search-form');
+var qInput = document.getElementById('q-input');
+var clearBtn = document.getElementById('clear-btn');
+
+function showMessage(text, isInfo) {
+  messageEl.textContent = text;
+  messageEl.className = isInfo ? 'info' : '';
+  messageEl.hidden = false;
+}
+
+function hideMessage() {
+  messageEl.hidden = true;
+}
+
+function render(todos) {
+  listEl.innerHTML = '';
+  if (todos.length === 0) {
+    var p = document.createElement('li');
+    p.className = 'empty';
+    p.textContent = '还没有待办，先在上面添加一条。';
+    listEl.appendChild(p);
+    return;
+  }
+  todos.forEach(function (todo) {
+    var li = document.createElement('li');
+
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = todo.done;
+    cb.disabled = true;
+
+    var wrap = document.createElement('div');
+    wrap.style.flex = '1';
+
+    var title = document.createElement('div');
+    title.className = todo.done ? 'title done' : 'title';
+    title.textContent = todo.title;
+
+    var meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = '#' + todo.id + ' · ' + todo.created_at;
+
+    wrap.appendChild(title);
+    wrap.appendChild(meta);
+
+    li.appendChild(cb);
+    li.appendChild(wrap);
+    listEl.appendChild(li);
+  });
+}
+
+function load(q) {
+  var url = q ? '/todos?q=' + encodeURIComponent(q) : '/todos';
+  fetch(url)
+    .then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        return { status: res.status, ok: res.ok, data: data };
+      });
+    })
+    .then(function (r) {
+      if (r.status === 404) {
+        render([]);
+        showMessage((r.data && r.data.error) || '没有找到匹配的待办');
+        return;
+      }
+      if (!r.ok) {
+        showMessage((r.data && r.data.error) || ('请求失败：HTTP ' + r.status));
+        return;
+      }
+      hideMessage();
+      render(r.data || []);
+    })
+    .catch(function (err) {
+      showMessage('连不上服务：' + err.message);
+    });
+}
+
+addForm.addEventListener('submit', function (e) {
+  e.preventDefault();
+  var text = titleInput.value.trim();
+  if (!text) {
+    showMessage('请先输入待办内容');
+    return;
+  }
+  fetch('/todos', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: text })
+  })
+    .then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        return { ok: res.ok, status: res.status, data: data };
+      });
+    })
+    .then(function (r) {
+      if (!r.ok) {
+        showMessage((r.data && r.data.error) || ('添加失败：HTTP ' + r.status));
+        return;
+      }
+      titleInput.value = '';
+      qInput.value = '';
+      load('');
+    })
+    .catch(function (err) {
+      showMessage('连不上服务：' + err.message);
+    });
+});
+
+searchForm.addEventListener('submit', function (e) {
+  e.preventDefault();
+  load(qInput.value.trim());
+});
+
+clearBtn.addEventListener('click', function () {
+  qInput.value = '';
+  hideMessage();
+  load('');
+});
+
+load('');
+</script>
+</body>
+</html>

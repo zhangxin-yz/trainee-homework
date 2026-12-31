@@ -8,6 +8,7 @@
     PORT=9000 python app.py  # 或者用环境变量
 
 接口：
+    GET  /                  前端页面（index.html）
     GET  /todos            返回全部待办（JSON 数组）
     POST /todos            新增一条待办
     GET  /todos?q=关键词   按关键词过滤标题（不区分大小写），没有匹配返回 404
@@ -153,10 +154,25 @@ class TodoHandler(BaseHTTPRequestHandler):
     def send_error_json(self, status, message):
         self.send_json(status, {"error": message})
 
+    def send_index(self):
+        """返回前端页面 index.html。"""
+        try:
+            with open(os.path.join(BASE_DIR, "index.html"), "rb") as f:
+                body = f.read()
+        except OSError:
+            return self.send_error_json(404, "找不到前端页面 index.html")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     # ---- 路由
 
     def do_GET(self):
         parts = urlsplit(self.path)
+        if parts.path in ("/", "/index.html"):
+            return self.send_index()
         if parts.path != "/todos":
             return self.send_error_json(404, "not found: %s" % parts.path)
 
@@ -204,6 +220,7 @@ def main():
     init_db()
     httpd = ThreadingHTTPServer(("127.0.0.1", port), TodoHandler)
     print("待办清单服务已启动: http://127.0.0.1:%d/todos" % port)
+    print("前端页面: http://127.0.0.1:%d/" % port)
     print("数据库文件: %s" % DB_PATH)
     print("按 Ctrl+C 停止")
     try:
