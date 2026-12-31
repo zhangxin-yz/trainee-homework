@@ -15,7 +15,17 @@
 
 用 Python 标准库（`http.server` + `sqlite3`）写的待办清单服务，不依赖第三方包。数据存在同目录的 `todos.db`，重启后还在。
 
-### 八次提交
+### 文件分工
+
+| 文件 | 管什么 |
+| --- | --- |
+| `app.py` | 入口：解析端口、建表、启动服务器 |
+| `handler.py` | HTTP 处理：路由、输出 JSON / HTML 响应、访问日志 |
+| `validators.py` | 请求校验：检查 JSON 字段，不合法抛 `BadRequest` |
+| `db.py` | 数据库：连接、建表、查询、新增、修改 |
+| `index.html` | 前端页面 |
+
+### 九次提交
 
 1. **项目骨架，建表与数据库连接**：服务能启动、建 `todos` 表、`GET /todos` 先返回 `[]`、加 `.gitignore`
 2. **GET /todos 返回全部待办**：加 `row_to_dict()` 和 `list_todos()`
@@ -25,6 +35,7 @@
 6. **支持换端口，补充 README**
 7. **加前端页面**：新增 `index.html`，`GET /` 返回这个页面，页面上能看列表、新增、搜索
 8. **待办可勾选完成**：`PATCH /todos/<id>` 修改 `done`，页面上勾选框可以勾选 / 取消，状态存进数据库
+9. **按功能拆文件**：`app.py` 拆成 `app.py`（入口）、`handler.py`（HTTP 处理）、`validators.py`（请求校验）、`db.py`（数据库），功能不变
 
 ### 怎么跑起来
 
@@ -135,7 +146,7 @@ curl -i -X PATCH http://127.0.0.1:8000/todos/1 \
 - 点「显示全部」：清空关键词，回到全部列表
 - 勾选 / 取消勾选待办前面的方框：`PATCH /todos/<id>`，把 `done` 存进数据库，重新打开页面或重启服务后状态还在
 
-`GET /` 由 `app.py` 里的 `send_index()` 返回同目录的 `index.html`，所以页面和接口在同一个端口，没有跨域问题。
+`GET /` 由 `handler.py` 里的 `send_index()` 返回同目录的 `index.html`，所以页面和接口在同一个端口，没有跨域问题。
 
 ### 遇到的问题
 
