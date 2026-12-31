@@ -8,10 +8,11 @@
     PORT=9000 python app.py  # 或者用环境变量
 
 接口：
-    GET  /                  前端页面（index.html）
-    GET  /todos            返回全部待办（JSON 数组）
-    POST /todos            新增一条待办
-    GET  /todos?q=关键词   按关键词过滤标题（不区分大小写），没有匹配返回 404
+    GET   /                  前端页面（index.html）
+    GET   /todos            返回全部待办（JSON 数组）
+    POST  /todos            新增一条待办
+    GET   /todos?q=关键词   按关键词过滤标题（不区分大小写），没有匹配返回 404
+    PATCH /todos/<id>       修改一条待办的 done（勾选 / 取消勾选）
 """
 
 import json
@@ -96,6 +97,19 @@ def escape_like(text):
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def update_todo(todo_id, done):
+    """把一条待办的 done 改成 done，返回更新后的记录；没有这条记录返回 None。"""
+    with closing(get_conn()) as conn, conn:
+        cur = conn.execute(
+            "UPDATE todos SET done = ? WHERE id = ?", (int(done), todo_id)
+        )
+        if cur.rowcount == 0:
+            return None
+    with closing(get_conn()) as conn:
+        row = conn.execute("SELECT * FROM todos WHERE id = ?", (todo_id,)).fetchone()
+    return row_to_dict(row)
+
+
 # ---------------------------------------------------------------- 请求校验
 
 class BadRequest(Exception):
@@ -136,6 +150,42 @@ def parse_new_todo(body_bytes):
     return title, done
 
 
+def parse_done_update(body_bytes):
+    """校验 PATCH /todos/<id> 的请求体，返回 done（布尔值）。
+
+    只接受 {"done": true} 或 {"done": false}，其它情况都抛 BadRequest。
+    """
+    if not body_bytes:
+        raise BadRequest("请求体不能为空")
+
+    try:
+        data = json.loads(body_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise BadRequest("请求体不是合法的 JSON: %s" % e)
+
+    if not isinstance(data, dict):
+        raise BadRequest("请求体必须是一个 JSON 对象，例如 {\"done\": true}")
+
+    if "done" not in data:
+        raise BadRequest("缺少字段 done")
+
+    done = data["done"]
+    if not isinstance(done, bool):
+        raise BadRequest("done 必须是 true 或 false")
+
+    return done
+
+
+def parse_todo_id(path):
+    """/todos/3 → 3；不是 /todos/<数字> 的路径返回 None。"""
+    if not path.startswith("/todos/"):
+        return None
+    tail = path[len("/todos/"):]
+    if not tail.isdigit():
+        return None
+    return int(tail)
+
+
 # ---------------------------------------------------------------- HTTP 处理
 
 class TodoHandler(BaseHTTPRequestHandler):
@@ -167,6 +217,24 @@ class TodoHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def read_body(self):
+        """检查 Content-Type 和 Content-Length 并读出请求体；不合法时发 400 并返回 None。"""
+        content_type = self.headers.get("Content-Type", "")
+        if not content_type.lower().startswith("application/json"):
+            self.send_error_json(400, "Content-Type 必须是 application/json")
+            return None
+
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self.send_error_json(400, "缺少或非法的 Content-Length")
+            return None
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self.send_error_json(400, "请求体长度不合法（需在 1 B ~ 64 KB 之间）")
+            return None
+
+        return self.rfile.read(length)
+
     # ---- 路由
 
     def do_GET(self):
@@ -189,18 +257,9 @@ class TodoHandler(BaseHTTPRequestHandler):
         if parts.path != "/todos":
             return self.send_error_json(404, "not found: %s" % parts.path)
 
-        content_type = self.headers.get("Content-Type", "")
-        if not content_type.lower().startswith("application/json"):
-            return self.send_error_json(400, "Content-Type 必须是 application/json")
-
-        try:
-            length = int(self.headers.get("Content-Length", ""))
-        except ValueError:
-            return self.send_error_json(400, "缺少或非法的 Content-Length")
-        if length <= 0 or length > MAX_BODY_BYTES:
-            return self.send_error_json(400, "请求体长度不合法（需在 1 B ~ 64 KB 之间）")
-
-        body = self.rfile.read(length)
+        body = self.read_body()
+        if body is None:
+            return
         try:
             title, done = parse_new_todo(body)
         except BadRequest as e:
@@ -208,6 +267,25 @@ class TodoHandler(BaseHTTPRequestHandler):
 
         todo = insert_todo(title, done)
         self.send_json(201, todo)
+
+    def do_PATCH(self):
+        parts = urlsplit(self.path)
+        todo_id = parse_todo_id(parts.path)
+        if todo_id is None:
+            return self.send_error_json(404, "not found: %s" % parts.path)
+
+        body = self.read_body()
+        if body is None:
+            return
+        try:
+            done = parse_done_update(body)
+        except BadRequest as e:
+            return self.send_error_json(400, str(e))
+
+        todo = update_todo(todo_id, done)
+        if todo is None:
+            return self.send_error_json(404, "没有 id 为 %d 的待办" % todo_id)
+        self.send_json(200, todo)
 
     # ---- 日志：只打一行，方便看每次请求
 

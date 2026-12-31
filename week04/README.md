@@ -15,7 +15,7 @@
 
 用 Python 标准库（`http.server` + `sqlite3`）写的待办清单服务，不依赖第三方包。数据存在同目录的 `todos.db`，重启后还在。
 
-### 七次提交
+### 八次提交
 
 1. **项目骨架，建表与数据库连接**：服务能启动、建 `todos` 表、`GET /todos` 先返回 `[]`、加 `.gitignore`
 2. **GET /todos 返回全部待办**：加 `row_to_dict()` 和 `list_todos()`
@@ -24,6 +24,7 @@
 5. **POST 请求校验补严**：Content-Type 必须是 `application/json`，请求体不超过 64 KB
 6. **支持换端口，补充 README**
 7. **加前端页面**：新增 `index.html`，`GET /` 返回这个页面，页面上能看列表、新增、搜索
+8. **待办可勾选完成**：`PATCH /todos/<id>` 修改 `done`，页面上勾选框可以勾选 / 取消，状态存进数据库
 
 ### 怎么跑起来
 
@@ -58,6 +59,7 @@ Windows 上把 `python3` 换成 `python` 或 `py`。
 | GET | `/todos` | 返回全部待办（JSON 数组） | 200 |
 | GET | `/todos?q=关键词` | 按标题过滤，搜不到返回 404 | 200 / 404 |
 | POST | `/todos` | 新增一条，请求体 `{"title": "..."}` | 201 |
+| PATCH | `/todos/<id>` | 修改一条的完成状态，请求体 `{"done": true}` | 200 |
 
 出错时返回 `{"error": "说明"}`，格式不对返回 400。
 
@@ -115,14 +117,23 @@ curl -i -X POST http://127.0.0.1:8000/todos -H "Content-Type: " -d '{"title": "�
 
 ![重启后数据还在](images/06-persist.png)
 
+**7. 勾选 / 取消勾选 → 200（页面上点方框调的就是这个）**
+
+```bash
+curl -i -X PATCH http://127.0.0.1:8000/todos/1 \
+  -H "Content-Type: application/json" \
+  -d '{"done": true}'
+```
+
 ### 前端页面
 
-`index.html` 是纯 HTML + CSS + JavaScript，不依赖任何框架和 CDN。页面打开后直接调上面的三个接口：
+`index.html` 是纯 HTML + CSS + JavaScript，不依赖任何框架和 CDN。页面打开后直接调上面的接口：
 
 - 打开页面：`GET /todos`，列出全部待办（显示标题、id、创建时间，已完成的标题带删除线）
 - 输入内容点「添加」：`POST /todos`，成功后清空输入框并刷新列表
 - 输入关键词点「搜索」：`GET /todos?q=关键词`，搜不到时页面会显示 404 的提示
 - 点「显示全部」：清空关键词，回到全部列表
+- 勾选 / 取消勾选待办前面的方框：`PATCH /todos/<id>`，把 `done` 存进数据库，重新打开页面或重启服务后状态还在
 
 `GET /` 由 `app.py` 里的 `send_index()` 返回同目录的 `index.html`，所以页面和接口在同一个端口，没有跨域问题。
 

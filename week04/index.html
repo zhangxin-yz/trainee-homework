@@ -117,7 +117,9 @@ function render(todos) {
     var cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = todo.done;
-    cb.disabled = true;
+    cb.addEventListener('change', function () {
+      toggleDone(todo, cb);
+    });
 
     var wrap = document.createElement('div');
     wrap.style.flex = '1';
@@ -137,6 +139,37 @@ function render(todos) {
     li.appendChild(wrap);
     listEl.appendChild(li);
   });
+}
+
+function toggleDone(todo, cb) {
+  var newDone = cb.checked;
+  fetch('/todos/' + todo.id, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ done: newDone })
+  })
+    .then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        return { ok: res.ok, status: res.status, data: data };
+      });
+    })
+    .then(function (r) {
+      if (!r.ok) {
+        cb.checked = !newDone;  // 失败时把勾选状态改回去
+        showMessage((r.data && r.data.error) || ('保存失败：HTTP ' + r.status));
+        return;
+      }
+      hideMessage();
+      todo.done = r.data.done;
+      var titleEl = cb.parentNode.querySelector('.title');
+      if (titleEl) {
+        titleEl.className = r.data.done ? 'title done' : 'title';
+      }
+    })
+    .catch(function (err) {
+      cb.checked = !newDone;
+      showMessage('连不上服务：' + err.message);
+    });
 }
 
 function load(q) {
